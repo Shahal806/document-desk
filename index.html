@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>Document Desk</title><style>
+:root{color-scheme:light;background:#eeeae1;color:#242923;font-family:system-ui,sans-serif}*{box-sizing:border-box}body{margin:0}main{max-width:70rem;margin:auto;padding:clamp(1rem,4vw,3rem)}header{padding:0 0 1.25rem;margin-bottom:1rem;border-bottom:1px solid #a49c88}.eyebrow,.cite{color:#52624d;font-size:.88rem}h1,h2,h3{font-family:Georgia,serif}h1{font-size:clamp(2.6rem,7vw,4.3rem);margin:.15em 0}header p{max-width:55ch}.columns{display:grid;grid-template-columns:1fr 1fr;gap:1rem}section{padding:1.15rem;background:#faf8f1;border:1px solid #c8c0ac;min-width:0}h2{margin:.15rem 0 .75rem}label{display:block;font-weight:600;margin:.8rem 0 .35rem}textarea,input[type=text]{width:100%;padding:.65rem;border:1px solid #847f6d;background:white;color:#242923;font:inherit}textarea{min-height:16rem;resize:vertical}input[type=file]{width:100%;margin:.1rem 0 .6rem}button{cursor:pointer;padding:.62rem .85rem;font:inherit;font-weight:600;color:white;background:#315846;border:1px solid #315846}button.secondary{color:#315846;background:transparent}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #a2581d;outline-offset:2px}form button{margin-top:.65rem}article{border-top:1px solid #c8c0ac;margin-top:.9rem}blockquote{margin:.5rem 0;white-space:pre-wrap;overflow-wrap:anywhere}h3{overflow-wrap:anywhere}#status{font-weight:600;margin-top:1.25rem}footer{padding-top:1rem;color:#52624d;font-size:.9rem}@media(max-width:44rem){.columns{grid-template-columns:1fr}}
+</style></head><body><main><header><p class="eyebrow">OFFLINE DOCUMENT SEARCH</p><h1>Document Desk</h1><p>Find a passage in a manual or notes and see exactly where it came from. Nothing you enter leaves this browser.</p></header><div class="columns"><section><h2>1. Add a document</h2><button type="button" class="secondary" id="sample">Load sample manual</button><label for="file">Open a TXT or Markdown file</label><input id="file" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown"><label for="source">Or paste text (up to 100,000 characters)</label><textarea id="source" maxlength="100000" spellcheck="false"></textarea></section><section><h2>2. Find a passage</h2><form id="search"><label for="question">Question or topic</label><input id="question" type="text" maxlength="220" placeholder="e.g. memory card" autocomplete="off"><button type="submit">Search</button></form><p id="status" role="status">Waiting for a document.</p><div id="results"></div></section></div><footer>Searches the document’s actual words. Does not generate answers, interpret PDFs, or store your text.</footer></main><script>
+const SAMPLE="# Field recorder quick guide\n\n## Charging\nCharge the recorder with a USB-C cable. The indicator turns green when charging is complete.\n\n## Memory card\nUse a microSD card up to 32 GB. Switch off the recorder before removing the card.\n\n## Exporting recordings\nConnect the recorder to a computer using USB-C. Open the RECORDINGS folder and copy the WAV files.\n\n## Cleaning\nWipe the outside with a dry cloth. Do not use water or solvents.\n";
+
+const STOP=new Set('a an and are as at be by can could did do does for from had has have how i in is it its me my of on or should that the their then there these they this to use was were what when where which who why will with would you your'.split(' '));
+function terms(s){
+  return [...new Set((s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>!STOP.has(t)).map(t=>t.length>4&&t.endsWith('s')?t.slice(0,-1):t))];
+}
+function passages(source){
+ const rows=source.replace(/\r\n?/g,'\n').split('\n'), result=[];
+ let head='Document', buffer=[];
+ const flush=()=>{
+   if(!buffer.length)return;
+   const quote=buffer.map(x=>x[1]).join('\n').trim();
+   if(quote)result.push({head,quote,start:buffer[0][0],end:buffer.at(-1)[0]});
+   buffer=[];
+ };
+ rows.forEach((line,i)=>{
+   const heading=line.match(/^#{1,6}[ \t]+(.+?)\s*$/);
+   if(heading){flush();head=heading[1];return;}
+   if(!line.trim()){flush();return;}
+   buffer.push([i+1,line]);if(buffer.length===6)flush();
+ });
+ flush();return result;
+}
+function find(source,question){
+  const query=terms(question); if(!query.length)return [];
+  const chunks=passages(source).map(p=>({...p,body:new Set(terms(p.quote)),heading:new Set(terms(p.head))}));
+  const df=new Map(query.map(t=>[t,chunks.filter(p=>p.body.has(t)||p.heading.has(t)).length]));
+  return chunks.map(p=>{
+    const hits=query.filter(t=>p.body.has(t)||p.heading.has(t));
+    const score=hits.reduce((a,t)=>a+(1+Math.log((1+chunks.length)/(1+df.get(t))))*(p.body.has(t)?1:0.75),0);
+    return {...p,hits,score};
+  }).filter(x=>x.hits.length===query.length).sort((a,b)=>b.score-a.score||a.start-b.start).slice(0,3);
+}
+
+const $=id=>document.getElementById(id);
+const show=(title,message)=>{$('results').replaceChildren();$('status').textContent=title;if(message){const p=document.createElement('p');p.textContent=message;$('results').append(p);}};
+let change=0;
+$('sample').addEventListener('click',()=>{change++;$('file').value='';$('source').value=SAMPLE;$('question').value='What memory card does it use?';show('Sample loaded','Search to see the cited passage.');$('question').focus();});
+$('source').addEventListener('input',()=>{change++;show('Document updated','Search again to refresh citations.');});
+$('file').addEventListener('change',async ()=>{
+ const file=$('file').files[0]; if(!file)return;
+ const run=++change;
+ if(!/\.(txt|md|markdown)$/i.test(file.name)||file.size>200000){
+   show('File not loaded','Choose a TXT or Markdown file under 200 KB.');$('file').value='';return;
+ }
+ try{
+  const content=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  if(run!==change)return;
+  if(content.length>100000){show('File not loaded','The document is longer than 100,000 characters.');return;}
+  $('source').value=content;show('Document loaded','Enter a short question or topic.');
+ }catch{if(run===change)show('File not loaded','Save the file as UTF-8 text and try again.');}
+});
+$('search').addEventListener('submit',event=>{
+ event.preventDefault();
+ const source=$('source').value, question=$('question').value.trim();
+ if(!source.trim()){show('Add a document first');return;}
+ if(!terms(question).length){show('Enter a question or topic');return;}
+ const matches=find(source,question);
+ if(!matches.length){show('No clear match','No single passage contains all the key terms. Try a shorter phrase from the document.');return;}
+ show(matches.length===1?'1 cited passage':matches.length+' cited passages');
+ for(const p of matches){
+  const article=document.createElement('article'), h=document.createElement('h3'), q=document.createElement('blockquote'), cite=document.createElement('p');
+  h.textContent=p.head;q.textContent=p.quote;cite.textContent=p.start===p.end?'Line '+p.start:'Lines '+p.start+'–'+p.end;cite.className='cite';
+  article.append(h,q,cite);$('results').append(article);
+ }
+});
+
+</script></body></html>
