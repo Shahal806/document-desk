@@ -1,5 +1,7 @@
 # Document Desk
 
+**Live app:** https://shahal806.github.io/document-desk/ — runs in your browser, nothing is uploaded.
+
 Find the exact passage in a manual or notes without uploading the document. The app shows matching quotations and source line numbers instead of composing an answer.
 
 ## Run it
