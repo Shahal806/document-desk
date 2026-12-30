@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const js=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const nodes=new Map();
-function node(){return {textContent:'',value:'',files:[],children:[],listeners:{},addEventListener(k,f){this.listeners[k]=f},replaceChildren(){this.children=[]},append(...x){this.children.push(...x)},focus(){this.focused=true}}}
+function node(tag){return {tag,textContent:'',value:'',files:[],children:[],listeners:{},addEventListener(k,f){this.listeners[k]=f},querySelector(tag){return this.children.find(x=>x.tag===tag)},replaceChildren(){this.children=[]},append(...x){this.children.push(...x)},focus(){this.focused=true}}}
 const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)};
 const ctx={document:{getElementById:get,createElement:node},TextDecoder};
 vm.createContext(ctx);vm.runInContext(js,ctx);
@@ -25,6 +25,16 @@ test('no cross-section term combination',()=>a.equal(f('green solvents').length,
 test('blank document abstains',()=>a.equal(f('WAV','  \n').length,0));
 test('submit before load prompts for document',()=>{get('source').value='';submit();a.equal(get('status').textContent,'Add a document first')});
 test('sample control through submit renders citation',()=>{get('sample').listeners.click();submit();a.equal(get('status').textContent,'1 cited passage');a.match(get('results').children[0].children[1].textContent,/32 GB/)});
+test('editing the question clears stale citations until resubmission',()=>{
+  get('sample').listeners.click();
+  submit();
+  a.ok(get('results').querySelector('article'));
+  get('question').value='charging';
+  get('question').listeners.input();
+  a.equal(get('results').querySelector('article'),undefined);
+  submit();
+  a.equal(get('results').children[0].children[0].textContent,'Charging');
+});
 test('markup rendered as text',()=>{get('source').value='<img src=x onerror=alert(1)> sentinel';get('question').value='sentinel';submit();a.match(get('results').children[0].children[1].textContent,/<img/)});
 test('uploaded UTF-8 text is searchable',async()=>{get('file').files=[{name:'note.txt',size:17,arrayBuffer:async()=>Buffer.from('The latch is blue')}];await get('file').listeners.change();get('question').value='latch blue';submit();a.equal(get('status').textContent,'1 cited passage')});
 test('invalid file extension is rejected',async()=>{get('file').files=[{name:'note.pdf',size:17}];await get('file').listeners.change();a.equal(get('status').textContent,'File not loaded')});
