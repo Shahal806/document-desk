@@ -40,6 +40,9 @@ const $=id=>document.getElementById(id);
 const show=(title,message)=>{$('results').replaceChildren();$('status').textContent=title;if(message){const p=document.createElement('p');p.textContent=message;$('results').append(p);}};
 let change=0;
 $('sample').addEventListener('click',()=>{change++;$('file').value='';$('source').value=SAMPLE;$('question').value='What memory card does it use?';show('Sample loaded','Search to see the cited passage.');$('question').focus();});
+$('question').addEventListener('input',()=>{
+ if($('results').querySelector('article'))show('Question changed','Search again to refresh citations.');
+});
 $('source').addEventListener('input',()=>{change++;show('Document updated','Search again to refresh citations.');});
 $('file').addEventListener('change',async ()=>{
  const file=$('file').files[0]; if(!file)return;
